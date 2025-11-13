@@ -1,0 +1,122 @@
+---
+title: "p8105-hw5-yz4994"
+output: github_document
+date: "2025-11-13"
+---
+```{r}
+# import libraries
+library(tidyverse)
+library(dplyr)
+library(readr)
+library(lubridate)
+library(janitor)
+library(tidyverse)
+library(rvest)
+library(broom)
+set.seed(1)
+```
+## Problem 1
+```{r}
+birthday_sim = function(n) {
+  birthdays = sample(1:365, size = n, replace = TRUE)
+  # TRUE if duplicate birthday exists
+  any(duplicated(birthdays))
+}
+
+simulation_results = 
+  tibble(
+    group_size = 2:50
+  ) %>% 
+  mutate(
+    prob_shared = map_dbl(group_size, ~ mean(replicate(10000, birthday_sim(.x))))
+  )
+simulation_results %>% 
+  ggplot(aes(x = group_size, y = prob_shared)) +
+  geom_line() +
+  geom_point() +
+  labs(
+    title = "Probability of Shared Birthdays vs Group Size",
+    x = "Group Size",
+    y = "Probability of At Least One Shared Birthday"
+  ) +
+  theme_minimal(base_size = 14)
+
+```
+The plot shows that the probability of at least two people sharing a birthday increases rapidly with group size. Although intuition might suggest that a shared birthday becomes likely only in large groups, the simulation confirms the well-known “birthday paradox”: with just 23 people, the probability exceeds 50%. By the time the group reaches about 40–50 people, the probability is very close to 1. This demonstrates how counterintuitive probability can be when considering combinations among many pairs in a group.
+## Problem 2
+```{r}
+# create simulation function
+sim_one_mean = function(mu) {
+  
+  # generate dataset
+  x = rnorm(30, mean = mu, sd = 5)
+  
+  # run t-test for H0: mu = 0
+  test = t.test(x, mu = 0)
+  
+  # clean using broom
+  tidy(test)
+}
+#run 5000 simulations for each mu
+sim_results = 
+  expand_grid(
+    mu = 0:6,
+    iter = 1:5000
+  ) %>% 
+  mutate(
+    test = map(mu, sim_one_mean)
+  ) %>% 
+  unnest(test)
+# power curve
+power_results = 
+  sim_results %>% 
+  group_by(mu) %>% 
+  summarize(
+    power = mean(p.value < 0.05)
+  )
+
+power_results %>% 
+  ggplot(aes(x = mu, y = power)) +
+  geom_line() +
+  geom_point() +
+  labs(
+    title = "Power of One-Sample t-test vs True Mean",
+    x = "True mean (µ)",
+    y = "Power (Pr(reject H0))"
+  ) +
+  theme_minimal(base_size = 14)
+```
+Power increases as the true mean moves further from 0. When the effect size (difference between true mean and null value) grows, the distribution of the sample mean shifts away from the null, making it more likely that the t-test detects the deviation. At µ = 0, the rejection rate is approximately 0.05, as expected for type I error. As µ increases, power rises quickly toward 1.
+```{r}
+# mean estimate
+estimate_results = 
+  sim_results %>% 
+  group_by(mu) %>% 
+  summarize(
+    mean_est = mean(estimate),
+    mean_est_reject = mean(estimate[p.value < 0.05])
+  )
+# plot mean estimate vs true mean
+estimate_results %>% 
+  ggplot(aes(x = mu)) +
+  geom_line(aes(y = mean_est, color = "All samples")) +
+  geom_point(aes(y = mean_est, color = "All samples")) +
+  geom_line(aes(y = mean_est_reject, color = "Reject H0 only")) +
+  geom_point(aes(y = mean_est_reject, color = "Reject H0 only")) +
+  labs(
+    title = "Average Estimate of µ-hat vs True Mean",
+    x = "True mean (µ)",
+    y = "Average estimate (µ-hat)",
+    color = ""
+  ) +
+  theme_minimal(base_size = 14)
+
+```
+The average estimate of mu_hat across all 5000 samples is approximately equal to the true mean 
+mu, which is expected because the sample mean is an unbiased estimator.
+
+However, when averaging mu_hat only among samples where the null was rejected, the estimates are systematically larger than the true mean whenever µ is small. This is an example of selection bias (also known as the “winner’s curse”):
+
+When mu is close to 0, only the samples with unusually large sample means produce p < 0.05, so conditioning on rejection artificially inflates the average.
+
+As mu becomes large (mu ≥ 4), power approaches 1, so almost all samples reject the null; therefore the restricted and unrestricted averages converge.
