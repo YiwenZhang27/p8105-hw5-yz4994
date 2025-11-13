@@ -120,3 +120,98 @@ However, when averaging mu_hat only among samples where the null was rejected, t
 When mu is close to 0, only the samples with unusually large sample means produce p < 0.05, so conditioning on rejection artificially inflates the average.
 
 As mu becomes large (mu ≥ 4), power approaches 1, so almost all samples reject the null; therefore the restricted and unrestricted averages converge.
+## Problem 3
+```{r}
+# import data
+homicides_raw = 
+  read_csv("./homicide-data.csv")   # place the CSV in your /data folder
+
+```
+Data description:
+The dataset homicide-data.csv contains 52,179 observations of homicides that occurred in 50 large U.S. cities from 2007 to 2017. Each row represents a single homicide case. The dataset includes 12 variables describing characteristics of the case, the victim, and the case outcome.
+
+Variables in the Dataset
+uid – Unique identifier for each homicide (city-based ID).
+reported_date – Date the homicide was reported, in YYYYMMDD numeric format.
+victim_last, victim_first – Victim’s last and first names.
+victim_race – Race of the victim (e.g., White, Black, Hispanic).
+victim_age – Age of the victim in years (may include missing values).
+victim_sex – Sex of the victim (“Male” or “Female”).
+city – City in which the homicide occurred.
+state – U.S. state abbreviation for the city.
+lat, lon – Latitude and longitude coordinates of the incident.
+disposition – Case outcome, indicating whether the homicide was solved or remains unsolved. Categories include:
+Overall Structure
+Observations: 52,179
+Variables: 12
+Unit of Analysis: Each row corresponds to one homicide event.
+Key Analysis Variable: disposition, used to determine whether a case is solved or unsolved.
+The dataset combines demographic details about victims with spatial (lat/lon), temporal (reported date), and investigative (disposition) information, making it suitable for summarizing homicide patterns and solving rates across cities.
+```{r create city_state}
+homicides = 
+  homicides_raw %>%
+  mutate(
+    city_state = str_c(city, state, sep = ", "),
+    unsolved = disposition %in% c("Closed without arrest", "Open/No arrest")
+  ) %>% 
+  group_by(city_state) %>%
+  summarize(
+    total = n(),
+    unsolved = sum(unsolved)
+  ) %>% 
+  ungroup()
+```
+
+```{r Baltimore proportion test}
+#Extract Baltimore
+baltimore =
+  homicides %>% 
+  filter(city_state == "Baltimore, MD")
+#Run prop.test
+baltimore_test =
+  prop.test(
+    x = baltimore$unsolved,
+    n = baltimore$total
+  )
+#Convert to tidy
+baltimore_tidy =
+  broom::tidy(baltimore_test)
+# estimate and CI
+baltimore_estimate = baltimore_tidy$estimate
+baltimore_ci_low = baltimore_tidy$conf.low
+baltimore_ci_high = baltimore_tidy$conf.high
+
+baltimore_tidy
+
+```
+
+```{r run prop.test for all cities}
+city_results =
+  homicides %>% 
+  mutate(
+    test_result = map2(
+      unsolved,
+      total,
+      ~ prop.test(.x, .y) %>% tidy()
+    )
+  ) %>% 
+  unnest(test_result)
+
+```
+
+```{r plot estimate and CI sorted by estimated proportion}
+city_results %>% 
+  mutate(city_state = fct_reorder(city_state, estimate)) %>% 
+  ggplot(aes(x = city_state, y = estimate)) +
+  geom_point() +
+  geom_errorbar(aes(ymin = conf.low, ymax = conf.high), width = 0.2) +
+  coord_flip() +
+  labs(
+    title = "Estimated Proportion of Unsolved Homicides by City",
+    x = "City",
+    y = "Proportion unsolved"
+  ) +
+  theme_minimal(base_size = 10)
+
+```
+There is substantial variation in the proportion of homicides that remain unsolved across the 50 major U.S. cities. Cities such as Chicago and Baltimore have unsolved homicide proportions exceeding 60%, while others like Richmond or Raleigh show much lower proportions. The confidence intervals vary with total homicide count: cities with fewer homicides have wider intervals due to greater sampling variability.
